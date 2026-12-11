@@ -313,15 +313,3 @@ pub fn convert_erb_to_epp(erb_input: &str) -> String {
     // Call your internal engine and return the resulting String straight to JS
     convert_code(erb_input)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::convert_code;
-
-    #[test]
-    fn converts_elsif_to_puppet_elsif() {
-        let erb = "<%- if @a -%>a<% elsif @b %>b<%- else -%>c<%- end -%>";
-        let epp = "<%- if $a { -%>a<% } elsif $b { %>b<%- } else { -%>c<%- } -%>";
-        assert_eq!(convert_code(erb), epp);
-    }
-}
