@@ -158,7 +158,7 @@ fn main() {
 
 fn convert_code(input: &str) -> String {
     //regex patterns
-    let tag_re = Regex::new(r"<%[\-=]?\s*.*?%>").unwrap(); //tags
+    let tag_re = Regex::new(r"(?s)<%[\-=]?\s*.*?%>").unwrap(); //tags, may span lines
     let var_re = Regex::new(r"@([a-zA-Z_]\w*)").unwrap(); //variables
     let if_re =
         Regex::new(r"<%(?P<open_dash>-?)\s*if\s+(?P<cond>.*?)\s*(?P<close_dash>-?)%>").unwrap(); //if
@@ -175,6 +175,16 @@ fn convert_code(input: &str) -> String {
     let each_re_2 = Regex::new(r"<%(?P<open_dash>-?)\s*\(\s*(?P<cond>\$[^\)]+?)\s*\|\|\s*\{\}\s*\)\.each\s+\|\s*(?P<each_args>[^|]+?)\s*\|\s*\{\s*(?P<close_dash>-?)%>").unwrap(); //second each iteration
     let loop_end_re = Regex::new(r"(?m)(<%(?P<open_dash>-?)\s*\}\s*(?P<close_dash>-?)%>)").unwrap(); //end of loop tag
     let scope_fn_re = Regex::new(r"\bscope\.function_").unwrap(); //scope.function_
+    //statements on their own line inside a multiline tag; pre/post keep a <% or %> sharing the line
+    let ml = |stmt: &str| {
+        Regex::new(&format!(r"(?m)^(?P<pre>[ \t]*(?:<%-?)?[ \t]*){stmt}(?P<post>[ \t]*-?%>)?[ \t]*$")).unwrap()
+    };
+    let ml_if_re = ml(r"if[ \t]+(?P<cond>.+?)");
+    let ml_unless_re = ml(r"unless[ \t]+(?P<cond>.+?)");
+    let ml_elsif_re = ml(r"elsif[ \t]+(?P<cond>.+?)");
+    let ml_else_re = ml("else");
+    let ml_end_re = ml("end");
+    let ml_each_re = ml(r"(?P<cond>.+?)\.each[ \t]+do[ \t]*\|(?P<each_args>[^|]*)\|");
     let versioncmp_brackets_re = Regex::new(r"(versioncmp\s*\()\s*\[\s*(.*?)\s*\]\s*(\))").unwrap(); //square bracket insode versioncmp
 
     //process tags
@@ -187,33 +197,43 @@ fn convert_code(input: &str) -> String {
             tag = var_re
                 .replace_all(&tag, |c: &regex_lite::Captures| format!("${}", &c[1]))
                 .to_string();
-            //convert <% if ... %> to <% if ... { %>
-            tag = if_re
-                .replace_all(&tag, "<%$open_dash if $cond { $close_dash%>")
-                .to_string();
-            //convert <% unless ... %> to <% unless ... { %>
-            tag = unless_re
-                .replace_all(&tag, "<%$open_dash unless $cond { $close_dash%>")
-                .to_string();
-            //convert <% end %> to <% } %>
-            tag = end_re
-                .replace_all(&tag, "<%$open_dash } $close_dash%>")
-                .to_string();
-            //convert <% elsif ... %> to <% } elsif { %>
-            tag = elsif_re
-                .replace_all(&tag, "<%$open_dash } else if $cond { $close_dash%>")
-                .to_string();
-            //convert <% else %> to <% } else { %>
-            tag = else_re
-                .replace_all(&tag, "<%$open_dash } else { $close_dash%>")
-                .to_string();
-            //convert <% ....each do | f,g,... | %> to <% ....each | f,g,... | { %>
-            tag = each_re_1
-                .replace_all(
-                    &tag,
-                    "<%$open_dash $cond.each | $each_args | { $close_dash%>",
-                )
-                .to_string();
+            if tag.contains('\n') {
+                //multiline tag: convert each statement line
+                tag = ml_if_re.replace_all(&tag, "${pre}if $cond {$post").to_string();
+                tag = ml_unless_re.replace_all(&tag, "${pre}unless $cond {$post").to_string();
+                tag = ml_elsif_re.replace_all(&tag, "${pre}} elsif $cond {$post").to_string();
+                tag = ml_else_re.replace_all(&tag, "${pre}} else {$post").to_string();
+                tag = ml_end_re.replace_all(&tag, "${pre}}$post").to_string();
+                tag = ml_each_re.replace_all(&tag, "${pre}$cond.each |$each_args| {$post").to_string();
+            } else {
+                //convert <% if ... %> to <% if ... { %>
+                tag = if_re
+                    .replace_all(&tag, "<%$open_dash if $cond { $close_dash%>")
+                    .to_string();
+                //convert <% unless ... %> to <% unless ... { %>
+                tag = unless_re
+                    .replace_all(&tag, "<%$open_dash unless $cond { $close_dash%>")
+                    .to_string();
+                //convert <% end %> to <% } %>
+                tag = end_re
+                    .replace_all(&tag, "<%$open_dash } $close_dash%>")
+                    .to_string();
+                //convert <% elsif ... %> to <% } elsif { %>
+                tag = elsif_re
+                    .replace_all(&tag, "<%$open_dash } else if $cond { $close_dash%>")
+                    .to_string();
+                //convert <% else %> to <% } else { %>
+                tag = else_re
+                    .replace_all(&tag, "<%$open_dash } else { $close_dash%>")
+                    .to_string();
+                //convert <% ....each do | f,g,... | %> to <% ....each | f,g,... | { %>
+                tag = each_re_1
+                    .replace_all(
+                        &tag,
+                        "<%$open_dash $cond.each | $each_args | { $close_dash%>",
+                    )
+                    .to_string();
+            }
             //convert | f,g,... | to | $f,$g,... | in loops
             tag = each_args_re
                 .replace_all(&tag, |caps: &regex_lite::Captures| {
@@ -312,4 +332,15 @@ pub fn convert_erb_to_epp(erb_input: &str) -> String {
 
     // Call your internal engine and return the resulting String straight to JS
     convert_code(erb_input)
+}
+#[cfg(test)]
+mod tests {
+    use super::convert_code;
+
+    #[test]
+    fn converts_statements_inside_multiline_tags() {
+        let erb = "<%\nif @values\n  @values.each do |value|\n-%>\n  Value \"<%= value %>\"\n<%\n  end\nelsif @x\nelse\nend\n-%>\n<%   @chains.each do |c|\n       unless @y -%>\n";
+        let epp = "<%\nif $values {\n  $values.each | $value | {\n-%>\n  Value \"<%= $value %>\"\n<%\n  }\n} elsif $x {\n} else {\n}\n-%>\n<%   $chains.each | $c | {\n       unless $y { -%>\n";
+        assert_eq!(convert_code(erb), epp);
+    }
 }
