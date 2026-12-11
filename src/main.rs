@@ -201,7 +201,7 @@ fn convert_code(input: &str) -> String {
                 .to_string();
             //convert <% elsif ... %> to <% } elsif { %>
             tag = elsif_re
-                .replace_all(&tag, "<%$open_dash } else if $cond { $close_dash%>")
+                .replace_all(&tag, "<%$open_dash } elsif $cond { $close_dash%>")
                 .to_string();
             //convert <% else %> to <% } else { %>
             tag = else_re
@@ -312,4 +312,16 @@ pub fn convert_erb_to_epp(erb_input: &str) -> String {
 
     // Call your internal engine and return the resulting String straight to JS
     convert_code(erb_input)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::convert_code;
+
+    #[test]
+    fn converts_elsif_to_puppet_elsif() {
+        let erb = "<%- if @a -%>a<% elsif @b %>b<%- else -%>c<%- end -%>";
+        let epp = "<%- if $a { -%>a<% } elsif $b { %>b<%- } else { -%>c<%- } -%>";
+        assert_eq!(convert_code(erb), epp);
+    }
 }
