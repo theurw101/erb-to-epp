@@ -75,6 +75,16 @@ input.erb
     Thing =<%= var['thing'] %>
 <% end -%>
 
+<%
+  if @name
+    @features.each do |f|
+-%>
+  Feature <%= f %>
+<%
+    end
+  end
+-%>
+
 An Email: test@gmx.de
 ```
 output.epp
@@ -113,6 +123,16 @@ output.epp
     Thing =<%= $var['thing'] %>
 <% } -%>
 <%- } -%>
+
+<%
+  if $name {
+    $features.each | $f | {
+-%>
+  Feature <%= $f %>
+<%
+    }
+  }
+-%>
 
 An Email: test@gmx.de
 ```
