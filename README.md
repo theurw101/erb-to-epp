@@ -5,6 +5,7 @@ A CLI/web tool written in rust that converts embedded ruby (.erb) templates into
  - Converting if, unless, elsif, else, and end into proper .epp blocks with curly brackets
  - Converting simple .each loops into proper .epp
  - Converting complex .each loops that iterate through empty hashes (with || {}) by adding an if
+ - Converting if, unless, elsif, else, end and .each statements inside tags that span multiple lines
  - Preserving optional whitespace trimmers (<%- and -%>)
  - Leaving @ outside tags (like in email addresses) unchanged
  - Converting versioncmp fn into proper .epp
@@ -74,6 +75,16 @@ input.erb
     Thing =<%= var['thing'] %>
 <% end -%>
 
+<%
+  if @name
+    @features.each do |f|
+-%>
+  Feature <%= f %>
+<%
+    end
+  end
+-%>
+
 An Email: test@gmx.de
 ```
 output.epp
@@ -112,6 +123,16 @@ output.epp
     Thing =<%= $var['thing'] %>
 <% } -%>
 <%- } -%>
+
+<%
+  if $name {
+    $features.each | $f | {
+-%>
+  Feature <%= $f %>
+<%
+    }
+  }
+-%>
 
 An Email: test@gmx.de
 ```
