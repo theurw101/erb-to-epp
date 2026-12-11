@@ -187,7 +187,6 @@ fn convert_code(input: &str) -> String {
     let ml_each_re = ml(r"(?P<cond>.+?)\.each[ \t]+do[ \t]*\|(?P<each_args>[^|]*)\|");
     let versioncmp_brackets_re = Regex::new(r"(versioncmp\s*\()\s*\[\s*(.*?)\s*\]\s*(\))").unwrap(); //square bracket insode versioncmp
 
-    //process tags
     //block params (do |a, b| or { |a, b|) used bare in later code need a $ too
     let block_params_re = Regex::new(r"(?:\bdo|\{)\s*\|\s*([a-zA-Z_]\w*(?:\s*,\s*[a-zA-Z_]\w*)*)\s*\|").unwrap();
     let mut block_params: Vec<String> = block_params_re
@@ -204,6 +203,8 @@ fn convert_code(input: &str) -> String {
         ))
         .unwrap()
     });
+
+    //process tags
     let mut result = input.to_string();
     let mut transformed_loops = 0; //count tranformed loops
     result = tag_re
