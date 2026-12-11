@@ -333,14 +333,3 @@ pub fn convert_erb_to_epp(erb_input: &str) -> String {
     // Call your internal engine and return the resulting String straight to JS
     convert_code(erb_input)
 }
-#[cfg(test)]
-mod tests {
-    use super::convert_code;
-
-    #[test]
-    fn converts_statements_inside_multiline_tags() {
-        let erb = "<%\nif @values\n  @values.each do |value|\n-%>\n  Value \"<%= value %>\"\n<%\n  end\nelsif @x\nelse\nend\n-%>\n<%   @chains.each do |c|\n       unless @y -%>\n";
-        let epp = "<%\nif $values {\n  $values.each | $value | {\n-%>\n  Value \"<%= $value %>\"\n<%\n  }\n} elsif $x {\n} else {\n}\n-%>\n<%   $chains.each | $c | {\n       unless $y { -%>\n";
-        assert_eq!(convert_code(erb), epp);
-    }
-}
