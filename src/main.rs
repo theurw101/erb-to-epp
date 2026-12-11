@@ -188,6 +188,22 @@ fn convert_code(input: &str) -> String {
     let versioncmp_brackets_re = Regex::new(r"(versioncmp\s*\()\s*\[\s*(.*?)\s*\]\s*(\))").unwrap(); //square bracket insode versioncmp
 
     //process tags
+    //block params (do |a, b| or { |a, b|) used bare in later code need a $ too
+    let block_params_re = Regex::new(r"(?:\bdo|\{)\s*\|\s*([a-zA-Z_]\w*(?:\s*,\s*[a-zA-Z_]\w*)*)\s*\|").unwrap();
+    let mut block_params: Vec<String> = block_params_re
+        .captures_iter(input)
+        .flat_map(|c| c[1].split(',').map(|v| v.trim().to_string()).collect::<Vec<_>>())
+        .collect();
+    block_params.sort();
+    block_params.dedup();
+    //shortcut: a block param name is $-prefixed in every tag of the template, also inside "strings"; track block scope if that bites
+    let bare_param_re = (!block_params.is_empty()).then(|| {
+        Regex::new(&format!(
+            r"(?P<pre>[$@.:'\w]?)\b(?P<name>{})\b(?P<post>[(:'\w]?)",
+            block_params.join("|")
+        ))
+        .unwrap()
+    });
     let mut result = input.to_string();
     let mut transformed_loops = 0; //count tranformed loops
     result = tag_re
@@ -243,6 +259,18 @@ fn convert_code(input: &str) -> String {
                     format!("| {} |", replaced.join(", "))
                 })
                 .to_string();
+            //add $ to bare block params, skipping $x @x .x :x 'x' x( x: x'
+            if let Some(re) = &bare_param_re {
+                tag = re
+                    .replace_all(&tag, |c: &regex_lite::Captures| {
+                        if c["pre"].is_empty() && c["post"].is_empty() {
+                            format!("${}", &c["name"])
+                        } else {
+                            c[0].to_string()
+                        }
+                    })
+                    .to_string();
+            }
             // add missing $ inside tags
             tag = var_no_dollar_re
                 .replace_all(&tag, |caps: &regex_lite::Captures| {

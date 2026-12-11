@@ -10,6 +10,7 @@ A CLI/web tool written in rust that converts embedded ruby (.erb) templates into
  - Leaving @ outside tags (like in email addresses) unchanged
  - Converting versioncmp fn into proper .epp
  - Add missing $ to variables inside tags
+ - Add missing $ to loop/block variables (like |key, value|) wherever they are used inside tags, e.g. in conditions or block bodies
  - Add parameter tags like <%- | Hash $hash | -%> to beginning of new epp file
 
 ### 🌐 Website (New)
