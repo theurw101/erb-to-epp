@@ -97,7 +97,7 @@ output.epp
 | -%>
 <%- if $name { -%>
   Hello <%= $name %>
-<% } else if $other_name { %>
+<% } elsif $other_name { %>
   Hello <%= $other_name %>
 <%- } else { -%>
   No variable

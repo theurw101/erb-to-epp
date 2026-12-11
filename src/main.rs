@@ -220,7 +220,7 @@ fn convert_code(input: &str) -> String {
                     .to_string();
                 //convert <% elsif ... %> to <% } elsif { %>
                 tag = elsif_re
-                    .replace_all(&tag, "<%$open_dash } else if $cond { $close_dash%>")
+                    .replace_all(&tag, "<%$open_dash } elsif $cond { $close_dash%>")
                     .to_string();
                 //convert <% else %> to <% } else { %>
                 tag = else_re
