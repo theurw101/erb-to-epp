@@ -68,6 +68,12 @@ input.erb
   <%= f %><%= g['something'] %><%= h -%>
 <% end %>
 
+<%- @features.each do | key, value | -%>
+<%- if key == 'port' -%>
+  Port <%= value['number'] %>
+<%- end -%>
+<%- end -%>
+
 <% if scope.function_versioncmp([@version, '1.0']) < 0 %>
   Do Something
 <% end %>
@@ -114,6 +120,12 @@ output.epp
 <%- $features.each | $f, $g, $h | { -%>
   <%= $f %><%= $g['something'] %><%= $h -%>
 <% } %>
+
+<%- $features.each | $key, $value | { -%>
+<%- if $key == 'port' { -%>
+  Port <%= $value['number'] %>
+<%- } -%>
+<%- } -%>
 
 <% if versioncmp($version, '1.0') < 0 { %>
   Do Something
