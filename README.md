@@ -10,6 +10,7 @@ A CLI/web tool written in rust that converts embedded ruby (.erb) templates into
  - Leaving @ outside tags (like in email addresses) unchanged
  - Converting versioncmp fn into proper .epp
  - Converting `not expr` into `!(expr)`
+ - Converting `&&` and `||` in if, unless and elsif conditions into `and` and `or` (`||` used to pick a default value, like `@a || 'x'`, is left unchanged)
  - Converting `.is_a?(Hash)` type checks (Hash, Array, String, Integer, Float, Numeric) into `=~ Hash`
  - Add missing $ to variables inside tags
  - Add missing $ to loop/block variables (like |key, value|) wherever they are used inside tags, e.g. in conditions or block bodies
@@ -84,6 +85,10 @@ input.erb
   Not a Hash
 <%- end -%>
 
+<%- if @name && (@version == '1.0' || !@other_name) -%>
+  Name and Version
+<%- end -%>
+
 <%- (@vars['thing1']['thing2']['thing3'] || {}).each do | var | -%>
     Thing =<%= var['thing'] %>
 <% end -%>
@@ -139,6 +144,10 @@ output.epp
 
 <%- if !($vars['thing1'] =~ Hash) { -%>
   Not a Hash
+<%- } -%>
+
+<%- if $name and ($version == '1.0' or !$other_name) { -%>
+  Name and Version
 <%- } -%>
 
 <%- if ('thing1' in $vars) and ('thing2' in $vars['thing1']) and ('thing3' in $vars['thing1']['thing2']) and ($vars['thing1']['thing2']['thing3'] =~ Collection) { -%>
