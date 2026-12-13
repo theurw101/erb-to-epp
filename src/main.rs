@@ -209,7 +209,7 @@ fn convert_code(input: &str) -> String {
     let var_no_dollar_re =
         Regex::new(r"<%=\s*(?P<expr>\w+(?:\[[^\]]+\]|\.\w+)*)\s*(?P<close_dash>-?)%>").unwrap(); //vars without $
     let each_re_2 = Regex::new(r"<%(?P<open_dash>-?)\s*\(\s*(?P<cond>\$[^\)]+?)\s*\|\|\s*\{\}\s*\)\.each\s+\|\s*(?P<each_args>[^|]+?)\s*\|\s*\{\s*(?P<close_dash>-?)%>").unwrap(); //second each iteration
-    let loop_end_re = Regex::new(r"(?m)(<%(?P<open_dash>-?)\s*\}\s*(?P<close_dash>-?)%>)").unwrap(); //end of loop tag
+    let block_re = Regex::new(r#"'[^'\n]*'|"[^"\n]*"|#[^\n%]*|\bdo\b|[{}]"#).unwrap(); //block start/end; strings and comments match first so they are skipped
     let scope_fn_re = Regex::new(r"\bscope\.function_").unwrap(); //scope.function_
     //statements on their own line inside a multiline tag; pre/post keep a <% or %> sharing the line
     let ml = |stmt: &str| {
@@ -244,7 +244,7 @@ fn convert_code(input: &str) -> String {
 
     //process tags
     let mut result = input.to_string();
-    let mut transformed_loops = 0; //count tranformed loops
+    let mut blocks: Vec<bool> = Vec::new(); //open blocks, true = loop wrapped in an extra if
     result = tag_re
         .replace_all(&result, |caps: &regex_lite::Captures| {
             let mut tag = caps[0].to_string();
@@ -340,10 +340,23 @@ fn convert_code(input: &str) -> String {
                     }
                 })
                 .to_string();
+            //close the extra if together with the loop it wraps
+            tag = block_re
+                .replace_all(&tag, |caps: &regex_lite::Captures| {
+                    match &caps[0] {
+                        "{" | "do" => blocks.push(false),
+                        "}" if blocks.pop() == Some(true) => return "} }".to_string(),
+                        _ => {}
+                    }
+                    caps[0].to_string()
+                })
+                .to_string();
             // add if to before each fn
             tag = each_re_2
                 .replace_all(&tag, |caps: &regex_lite::Captures| {
-                    transformed_loops += 1;
+                    if let Some(wrapped) = blocks.last_mut() {
+                        *wrapped = true;
+                    }
                     let open_dash = caps.name("open_dash").map_or("", |m| m.as_str());
                     let close_dash = caps.name("close_dash").map_or("", |m| m.as_str());
                     let cond = &caps["cond"];
@@ -379,18 +392,6 @@ fn convert_code(input: &str) -> String {
                         each_args.trim(),
                         close_dash
                     )
-                })
-                .to_string();
-            //add tag to end of .each loop
-            let mut count = 0;
-            tag = loop_end_re
-                .replace_all(&tag, |caps: &regex_lite::Captures| {
-                    let mut result = caps[0].to_string();
-                    if count < transformed_loops {
-                        result.push_str("\n<%- } -%>");
-                        count += 1;
-                    }
-                    result
                 })
                 .to_string();
             //remove scope.function_

@@ -144,8 +144,7 @@ output.epp
 <%- if ('thing1' in $vars) and ('thing2' in $vars['thing1']) and ('thing3' in $vars['thing1']['thing2']) and ($vars['thing1']['thing2']['thing3'] =~ Array) { -%>
 <%- $vars['thing1']['thing2']['thing3'].each | $var | { -%>
     Thing =<%= $var['thing'] %>
-<% } -%>
-<%- } -%>
+<% } } -%>
 
 <%
   if $name {
