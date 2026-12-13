@@ -156,11 +156,105 @@ fn main() {
     }
 }
 
+// Strings and # comments are single tokens, so keywords and operators inside them are left alone
+fn token_regex() -> Regex {
+    Regex::new(r#"'[^'\n]*'|"[^"\n]*"|#[^\n%]*|[$@.:]?\w+|-?%>|&&|\|\||[!=][=~]|\s|."#).unwrap()
+}
+
+// Convert && and || of a condition to and/or.
+// Ruby's and/or are weaker than &&/|| and equal to each other, puppet's `and` is stronger than `or`,
+// so parens are added where the grouping would change.
+// `||` that picks a value, like (@a || 'x') == 'y', is kept: puppet's `or` only returns true/false.
+fn convert_and_or(tokens: &[&str]) -> String {
+    fn wrap(out: &mut String, start: usize) {
+        out.insert(out.trim_end().len(), ')');
+        out.insert(start, '(');
+    }
+    let not_space = |t: &&&str| !t.trim().is_empty();
+    let is_operator = |t: &str| matches!(t, "and" | "or" | "&&" | "||");
+    let mut out = String::new();
+    let mut operand_start = 0; //start of the current operand of a ruby and/or
+    let mut operand_has_or = false; //it contains a converted ||
+    let mut seen_keyword = false;
+    let mut seen_or_keyword = false;
+    let mut i = 0;
+    while i < tokens.len() {
+        let prev = tokens[..i].iter().rev().find(not_space).copied();
+        let next = tokens[i + 1..].iter().find(not_space).copied();
+        match tokens[i] {
+            "(" | "[" | "{" => {
+                let mut depth = 0;
+                let len = tokens[i..].iter().position(|t| {
+                    match *t {
+                        "(" | "[" | "{" => depth += 1,
+                        ")" | "]" | "}" => depth -= 1,
+                        _ => {}
+                    }
+                    depth == 0
+                });
+                let end = len.map_or(tokens.len() - 1, |l| i + l);
+                let after = tokens[end + 1..].iter().find(not_space).copied();
+                //parens that are only tested for true/false, not compared or passed to a function
+                if tokens[i] == "("
+                    && len.is_some()
+                    && prev.map_or(true, |t| t == "!" || is_operator(t))
+                    && after.map_or(true, is_operator)
+                {
+                    out.push_str(&format!("({})", convert_and_or(&tokens[i + 1..end])));
+                } else {
+                    out.push_str(&tokens[i..=end].concat());
+                }
+                i = end;
+            }
+            "&&" | "||" => {
+                //a literal on the right is a default value
+                let default_value = next.map_or(false, |t| {
+                    t == "nil" || t.starts_with(|c: char| "'\"[{".contains(c) || c.is_ascii_digit())
+                });
+                if tokens[i] == "||" && default_value {
+                    out.push_str("||");
+                } else {
+                    if !out.ends_with(char::is_whitespace) {
+                        out.push(' ');
+                    }
+                    out.push_str(if tokens[i] == "&&" { "and" } else { "or" });
+                    if tokens.get(i + 1).map_or(false, |t| !t.trim().is_empty()) {
+                        out.push(' ');
+                    }
+                    operand_has_or |= tokens[i] == "||";
+                }
+            }
+            keyword @ ("and" | "or") => {
+                if operand_has_or {
+                    wrap(&mut out, operand_start);
+                }
+                if keyword == "and" && seen_or_keyword {
+                    wrap(&mut out, 0);
+                    seen_or_keyword = false;
+                }
+                seen_keyword = true;
+                seen_or_keyword |= keyword == "or";
+                out.push_str(keyword);
+                out.push(' ');
+                operand_start = out.len();
+                operand_has_or = false;
+                while tokens.get(i + 1).map_or(false, |t| t.trim().is_empty()) {
+                    i += 1;
+                }
+            }
+            token => out.push_str(token),
+        }
+        i += 1;
+    }
+    if operand_has_or && seen_keyword {
+        wrap(&mut out, operand_start);
+    }
+    out
+}
+
 // Convert ruby's low-precedence `not expr` to `!(expr)`; the operand ends at and/or, `{`, a closing bracket, newline or tag end
 fn convert_not(tag: &str) -> String {
-    //strings and # comments are single tokens, so a "not" inside them is left alone
-    let token_re =
-        Regex::new(r#"'[^'\n]*'|"[^"\n]*"|#[^\n%]*|[$@.:]?\w+|-?%>|\s|."#).unwrap();
+    let token_re = token_regex();
     let mut out = String::new();
     let mut depth = 0;
     let mut open_nots: Vec<i32> = Vec::new(); //bracket depth of each unclosed !(
@@ -224,6 +318,10 @@ fn convert_code(input: &str) -> String {
     let versioncmp_brackets_re = Regex::new(r"(versioncmp\s*\()\s*\[\s*(.*?)\s*\]\s*(\))").unwrap(); //square bracket insode versioncmp
     //$var.is_a?(Type), only for types that have the same name in ruby and puppet
     let is_a_re = Regex::new(r"(?P<open>\()?(?P<expr>\$\w+(?:\[(?:[^\[\]]|\[[^\[\]]*\])*\]|\.\w+)*)\.is_a\?(?:\(\s*(?P<t1>Hash|Array|String|Integer|Float|Numeric)\s*\)|[ \t]+(?P<t2>Hash|Array|String|Integer|Float|Numeric)\b)(?P<close>\))?").unwrap();
+
+    let token_re = token_regex();
+    //converted if/unless/elsif, alone in a tag or on a line of a multiline tag
+    let condition_re = Regex::new(r"(?m)^(?P<pre>\s*(?:<%-?)?\s*(?:\}\s*)?(?:if|unless|elsif)\s+)(?P<cond>.+?)(?P<post>\s*\{\s*(?:-?%>)?\s*)$").unwrap();
 
     //block params (do |a, b| or { |a, b|) used bare in later code need a $ too
     let block_params_re = Regex::new(r"(?:\bdo|\{)\s*\|\s*([a-zA-Z_]\w*(?:\s*,\s*[a-zA-Z_]\w*)*)\s*\|").unwrap();
@@ -323,6 +421,13 @@ fn convert_code(input: &str) -> String {
                         _ => ("(", ")"),
                     };
                     format!("{}{} =~ {}{}", open, &c["expr"], data_type, close)
+                })
+                .to_string();
+            tag = condition_re
+                .replace_all(&tag, |c: &regex_lite::Captures| {
+                    let tokens: Vec<&str> =
+                        token_re.find_iter(c.name("cond").unwrap().as_str()).map(|m| m.as_str()).collect();
+                    format!("{}{}{}", &c["pre"], convert_and_or(&tokens), &c["post"])
                 })
                 .to_string();
             // add missing $ inside tags
