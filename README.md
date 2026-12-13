@@ -167,3 +167,33 @@ output.epp
 
 An Email: test@gmx.de
 ```
+
+### ToDo
+
+Most important first:
+
+1. Convert `scope['mod::var']` and `scope.lookupvar('mod::var')` into `$mod::var` (or `$facts['fact']` for facts)
+2. Convert `== nil` and `!= nil` into `== undef` and `!= undef` (currently gives the opposite result for undefined values)
+3. Convert string interpolation `"a#{@x}b"` into `"a${x}b"`
+4. Convert `Array(@x)` so that undefined values don't raise an error
+5. Convert `.to_s` and `.to_i`
+6. Convert `scope.call_function('x', [...])` into `x(...)`
+7. Convert `.empty?` and `.nil?`
+8. Convert `.sort_by { |k, v| k }.each do |k, v|`
+9. Convert `if ... then`
+10. Convert `.include?`, `.has_key?` and `.key?` into `in`
+11. Convert `.map`, `.select`, `.reject` and `.collect`
+12. Convert ternaries `c ? a : b` into `if c { a } else { b }`
+13. Convert local variables `<% x = ... %>`
+14. Convert `defined?(@x)`
+15. Convert default values `@a || 'x'`
+16. Convert trailing conditions `<%= 'x' if @a %>`
+17. Convert conditions that continue on the next line after `&&` or `||`
+18. Convert `.each { |x| ... }` loops with curly brackets
+19. Convert `.kind_of?(Hash)` like `.is_a?(Hash)`
+20. Convert `.each_with_index` and `.each_pair`
+21. Convert `:undef` comparisons
+22. Convert `case/when`, `for` and `next if`
+23. Leave @ inside comments `<%# ... %>` unchanged
+
+Bonus: Print a warning with the line number for ruby code that could not be converted
