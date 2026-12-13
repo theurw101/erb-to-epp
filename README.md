@@ -4,7 +4,7 @@ A CLI/web tool written in rust that converts embedded ruby (.erb) templates into
  - Replacing @ with $ inside template tags
  - Converting if, unless, elsif, else, and end into proper .epp blocks with curly brackets
  - Converting simple .each loops into proper .epp
- - Converting complex .each loops that iterate through empty hashes (with || {}) by adding an if
+ - Converting complex .each loops that iterate through possibly empty hashes or arrays (with || {}) by adding an if
  - Converting if, unless, elsif, else, end and .each statements inside tags that span multiple lines
  - Preserving optional whitespace trimmers (<%- and -%>)
  - Leaving @ outside tags (like in email addresses) unchanged
@@ -141,7 +141,7 @@ output.epp
   Not a Hash
 <%- } -%>
 
-<%- if ('thing1' in $vars) and ('thing2' in $vars['thing1']) and ('thing3' in $vars['thing1']['thing2']) and ($vars['thing1']['thing2']['thing3'] =~ Array) { -%>
+<%- if ('thing1' in $vars) and ('thing2' in $vars['thing1']) and ('thing3' in $vars['thing1']['thing2']) and ($vars['thing1']['thing2']['thing3'] =~ Collection) { -%>
 <%- $vars['thing1']['thing2']['thing3'].each | $var | { -%>
     Thing =<%= $var['thing'] %>
 <% } } -%>
