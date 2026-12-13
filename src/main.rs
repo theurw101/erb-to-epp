@@ -156,6 +156,42 @@ fn main() {
     }
 }
 
+// Convert ruby's low-precedence `not expr` to `!(expr)`; the operand ends at and/or, `{`, a closing bracket, newline or tag end
+fn convert_not(tag: &str) -> String {
+    //strings and # comments are single tokens, so a "not" inside them is left alone
+    let token_re =
+        Regex::new(r#"'[^'\n]*'|"[^"\n]*"|#[^\n%]*|[$@.:]?\w+|-?%>|\s|."#).unwrap();
+    let mut out = String::new();
+    let mut depth = 0;
+    let mut open_nots: Vec<i32> = Vec::new(); //bracket depth of each unclosed !(
+    let mut skip_space = false;
+    for token in token_re.find_iter(tag).map(|m| m.as_str()) {
+        if skip_space && (token == " " || token == "\t") {
+            continue;
+        }
+        skip_space = false;
+        if matches!(token, "and" | "or" | "{" | ")" | "]" | "}" | "\n" | "%>" | "-%>") {
+            while open_nots.last() == Some(&depth) {
+                open_nots.pop();
+                out.insert(out.trim_end().len(), ')');
+            }
+        }
+        match token {
+            "(" | "[" | "{" => depth += 1,
+            ")" | "]" | "}" => depth -= 1,
+            _ => {}
+        }
+        if token == "not" {
+            out.push_str("!(");
+            open_nots.push(depth);
+            skip_space = true;
+        } else {
+            out.push_str(token);
+        }
+    }
+    out
+}
+
 fn convert_code(input: &str) -> String {
     //regex patterns
     let tag_re = Regex::new(r"(?s)<%[\-=]?\s*.*?%>").unwrap(); //tags, may span lines
@@ -186,6 +222,8 @@ fn convert_code(input: &str) -> String {
     let ml_end_re = ml("end");
     let ml_each_re = ml(r"(?P<cond>.+?)\.each[ \t]+do[ \t]*\|(?P<each_args>[^|]*)\|");
     let versioncmp_brackets_re = Regex::new(r"(versioncmp\s*\()\s*\[\s*(.*?)\s*\]\s*(\))").unwrap(); //square bracket insode versioncmp
+    //$var.is_a?(Type), only for types that have the same name in ruby and puppet
+    let is_a_re = Regex::new(r"(?P<open>\()?(?P<expr>\$\w+(?:\[(?:[^\[\]]|\[[^\[\]]*\])*\]|\.\w+)*)\.is_a\?(?:\(\s*(?P<t1>Hash|Array|String|Integer|Float|Numeric)\s*\)|[ \t]+(?P<t2>Hash|Array|String|Integer|Float|Numeric)\b)(?P<close>\))?").unwrap();
 
     //block params (do |a, b| or { |a, b|) used bare in later code need a $ too
     let block_params_re = Regex::new(r"(?:\bdo|\{)\s*\|\s*([a-zA-Z_]\w*(?:\s*,\s*[a-zA-Z_]\w*)*)\s*\|").unwrap();
@@ -272,6 +310,21 @@ fn convert_code(input: &str) -> String {
                     })
                     .to_string();
             }
+            if !tag.starts_with("<%#") {
+                tag = convert_not(&tag);
+            }
+            //convert $x.is_a?(Hash) to ($x =~ Hash), reusing parens that already surround it
+            tag = is_a_re
+                .replace_all(&tag, |c: &regex_lite::Captures| {
+                    let data_type = c.name("t1").or(c.name("t2")).map_or("", |m| m.as_str());
+                    let (open, close) = match (c.name("open"), c.name("close")) {
+                        (Some(_), None) => ("((", ")"),
+                        (None, Some(_)) => ("(", "))"),
+                        _ => ("(", ")"),
+                    };
+                    format!("{}{} =~ {}{}", open, &c["expr"], data_type, close)
+                })
+                .to_string();
             // add missing $ inside tags
             tag = var_no_dollar_re
                 .replace_all(&tag, |caps: &regex_lite::Captures| {
