@@ -361,34 +361,25 @@ fn convert_code(input: &str) -> String {
                     let close_dash = caps.name("close_dash").map_or("", |m| m.as_str());
                     let cond = &caps["cond"];
                     let each_args = &caps["each_args"];
-                    //extract keys from the expression like $vars['a']['b']['c']
-                    let key_re = Regex::new(r"\['(.*?)'\]").unwrap();
-                    let keys: Vec<_> = key_re
-                        .captures_iter(cond)
-                        .map(|c| c[1].to_string())
-                        .collect();
-                    let root_var = cond.split('[').next().unwrap_or("").trim().to_string();
-                    //build conditional checks: 'key' in previous_path
-                    let mut path = root_var.clone();
+                    //check each quoted key like ['a']["b"] before it is accessed: 'key' in previous_path
+                    //variable keys and array indexes get no check, `in` would look for the index among the array values
+                    let key_re = Regex::new(r"\[(?:[^\[\]]|\[[^\[\]]*\])*\]").unwrap();
                     let mut checks = Vec::new();
-                    for key in &keys[..keys.len().saturating_sub(1)] {
-                        checks.push(format!("('{}' in {})", key, path));
-                        path += &format!("[\'{}\']", key);
+                    for m in key_re.find_iter(cond) {
+                        let key = m.as_str()[1..m.as_str().len() - 1].trim();
+                        if key.starts_with(['\'', '"']) {
+                            checks.push(format!("({} in {})", key, &cond[..m.start()]));
+                        }
                     }
-                    //final path for type checki
-                    if let Some(last_key) = keys.last() {
-                        let parent_path = path.clone();
-                        checks.push(format!("('{}' in {})", last_key, parent_path));
-                        path += &format!("[\'{}\']", last_key);
-                        checks.push(format!("({} =~ Array)", path));
-                    }
+                    //Collection is Array or Hash
+                    checks.push(format!("({} =~ Collection)", cond));
                     //join if by "and"
                     let condition = checks.join(" and ");
                     format!(
                         "<%- if {} {{ -%>\n<%{} {}.each | {} | {{ {}%>",
                         condition,
                         open_dash,
-                        path,
+                        cond,
                         each_args.trim(),
                         close_dash
                     )
